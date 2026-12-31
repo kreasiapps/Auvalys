@@ -8,11 +8,11 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 plugins {
-    id("com.android.application")
+    id("com.android.application") version "9.4.1"
     kotlin("plugin.compose")
     kotlin("plugin.serialization")
-    id("com.google.devtools.ksp")
-    id("androidx.room")
+    id("com.google.devtools.ksp") version "2.3.12"
+    id("androidx.room") version "2.8.5"
     id("app.cash.licensee")
 }
 

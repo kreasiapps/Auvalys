@@ -1,0 +1,89 @@
+# NadaKreasi untuk Linux
+
+NadaKreasi adalah aplikasi desktop Linux dari Kreasi Apps yang dibangun di atas modul `engine` Auvalys. Nama dan ikon NadaKreasi adalah identitas Kreasi Apps; Auvalys dan logonya adalah merek DAPZ.DEV.
+
+## Status
+
+Versi `0.1.0` adalah MVP untuk Linux Mint/Ubuntu x86_64:
+
+- Beranda dan Jelajahi
+- Pencarian lagu, album, artis, dan playlist
+- Halaman album, artis, dan playlist
+- Pemutaran dengan mpv, antrean, radio, acak, dan ulangi
+- Lirik tersinkron
+- Favorit, playlist lokal, riwayat, dan antrean persisten
+- MPRIS dan notifikasi lagu
+- Satu instance dan autostart opsional
+- Paket `.deb` dengan JRE terbundel
+
+Fitur akun Auvalys, Dengar Bersama, Titik Temu, chat, Hi-Fi, dan cloud backup tidak diaktifkan karena servernya tidak termasuk dalam source ini. Login YouTube juga belum termasuk MVP.
+
+## Memasang
+
+Paket `.deb` membutuhkan:
+
+- `mpv`
+- `libnotify-bin` untuk notifikasi lagu
+- `xdg-utils`
+
+Di Linux Mint/Ubuntu:
+
+```bash
+sudo apt install ./nadakreasi_0.1.0_amd64.deb
+```
+
+Bila apt meminta dependensi tambahan, jalankan:
+
+```bash
+sudo apt --fix-broken install
+```
+
+## Membangun dari source
+
+Butuh JDK 17 atau lebih baru dan Gradle dari wrapper proyek.
+
+Desktop saja, tanpa Android SDK:
+
+```bash
+./gradlew :desktop:compileKotlin
+./gradlew :desktop:test
+./gradlew :desktop:packageDeb
+```
+
+Hasil paket berada di:
+
+```text
+desktop/build/compose/binaries/main/deb/
+```
+
+Smoke test engine tanpa membuka UI:
+
+```bash
+./gradlew :desktop:run --args="--smoke-search Sheila On 7"
+```
+
+Modul Android hanya dimasukkan bila `ANDROID_HOME`/`ANDROID_SDK_ROOT` tersedia, ada `local.properties`, atau properti berikut diberikan:
+
+```bash
+./gradlew -Pnadakreasi.includeAndroid=true :app:assembleDebug
+```
+
+## Data lokal
+
+NadaKreasi mengikuti XDG:
+
+- Data: `$XDG_DATA_HOME/nadakreasi` atau `~/.local/share/nadakreasi`
+- Konfigurasi: `$XDG_CONFIG_HOME/nadakreasi` atau `~/.config/nadakreasi`
+- Cache: `$XDG_CACHE_HOME/nadakreasi` atau `~/.cache/nadakreasi`
+
+Database lokal menyimpan favorit, playlist, riwayat, antrean, pengaturan, dan lirik tersimpan.
+
+## Lisensi dan kredit
+
+Kode turunan ini diterbitkan di bawah GPL-3.0. Lihat `LICENSE` dan `NOTICE.md`.
+
+Kredit:
+
+- Auvalys oleh DAPZ.DEV
+- Mirror source oleh LehzzTeam
+- NadaKreasi desktop oleh Kreasi Apps

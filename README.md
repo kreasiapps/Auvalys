@@ -16,6 +16,12 @@ Dengar Bersama (listen together) and Titik Temu (shared taste mix). The app spea
 This repository is the complete source code of **Auvalys 5.0.0** (version code 500), the version that was released as an
 APK. Website: https://auvalys.id
 
+## NadaKreasi for Linux
+
+This fork also contains **NadaKreasi**, a Linux desktop app by Kreasi Apps built on the Auvalys `engine` module. It has
+its own name and icon, uses mpv for playback, and does not use the Auvalys server. See [`docs/LINUX.md`](docs/LINUX.md)
+for the MVP scope, `.deb` installation, and build commands.
+
 ## Licence
 
 Auvalys is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License
