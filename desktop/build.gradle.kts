@@ -14,7 +14,7 @@ plugins {
 }
 
 group = "id.kreasiapps"
-version = "0.2.0"
+version = "0.2.1"
 
 @Suppress("UNCHECKED_CAST")
 licensee {
@@ -99,7 +99,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Deb)
             packageName = "nadakreasi"
-            packageVersion = "0.2.0"
+            packageVersion = "0.2.1"
             description = "NadaKreasi - pemutar musik Linux dari Kreasi Apps"
             vendor = "Kreasi Apps"
             copyright = "Copyright (C) 2026 Kreasi Apps and Auvalys contributors"
@@ -120,7 +120,7 @@ compose.desktop {
                 menuGroup = "AudioVideo"
                 appCategory = "AudioVideo"
                 iconFile.set(generatedIconDir.map { it.file("nadakreasi.png") })
-                debPackageVersion = "0.2.0"
+                debPackageVersion = "0.2.1"
             }
         }
     }

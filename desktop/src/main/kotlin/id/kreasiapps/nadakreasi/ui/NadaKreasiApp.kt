@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -348,7 +350,7 @@ private fun Sidebar(
         color = MaterialTheme.colorScheme.surface,
         modifier = Modifier.width(if (compact) 76.dp else 232.dp).fillMaxHeight(),
     ) {
-        Column(Modifier.padding(14.dp)) {
+        Column(Modifier.fillMaxHeight().verticalScroll(rememberScrollState()).padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(42.dp).clip(CircleShape).background(KreasiOrange),
@@ -373,7 +375,7 @@ private fun Sidebar(
             NavItem(Icons.Filled.Equalizer, "Equalizer", page == Page.EQUALIZER, compact) { onPage(Page.EQUALIZER) }
             NavItem(Icons.AutoMirrored.Filled.QueueMusic, "Antrean", page == Page.QUEUE, compact) { onPage(Page.QUEUE) }
             NavItem(Icons.Filled.Lyrics, "Lirik", page == Page.LYRICS, compact) { onPage(Page.LYRICS) }
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(24.dp))
             NavItem(
                 Icons.Filled.PowerSettingsNew,
                 if (autostart) "Autostart aktif" else "Autostart mati",
@@ -404,7 +406,7 @@ private fun Sidebar(
             )
             if (!compact) {
                 Text(
-                    "v0.2.0 • Linux",
+                    "v0.2.1 • Linux",
                     Modifier.padding(start = 12.dp, top = 10.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,
