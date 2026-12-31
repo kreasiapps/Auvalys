@@ -46,6 +46,8 @@ data class PlayerState(
 interface PlayerEngine : AutoCloseable {
     val state: StateFlow<PlayerState>
     var onEnded: (() -> Unit)?
+    var onLoaded: (() -> Unit)?
+    var onPlaybackError: (() -> Boolean)?
     suspend fun load(url: String, userAgent: String, startPositionMs: Long = 0)
     suspend fun play()
     suspend fun pause()
@@ -61,6 +63,8 @@ class MpvPlayer(
     private val _state = MutableStateFlow(PlayerState())
     override val state: StateFlow<PlayerState> = _state.asStateFlow()
     override var onEnded: (() -> Unit)? = null
+    override var onLoaded: (() -> Unit)? = null
+    override var onPlaybackError: (() -> Boolean)? = null
 
     private val json = Json { ignoreUnknownKeys = true }
     private val requestIds = AtomicLong(1)
@@ -259,13 +263,19 @@ class MpvPlayer(
                     }
                 }
             }
-            "file-loaded" -> _state.update { it.copy(loading = false, playing = true, error = null) }
+            "file-loaded" -> {
+                _state.update { it.copy(loading = false, playing = true, error = null) }
+                onLoaded?.invoke()
+            }
             "end-file" -> {
                 val reason = obj["reason"]?.jsonPrimitive?.contentOrNull
                 _state.update { it.copy(playing = false, loading = false) }
                 if (reason == "eof") onEnded?.invoke()
                 if (reason == "error") {
-                    _state.update { it.copy(error = "mpv gagal memutar stream lagu ini.") }
+                    val handled = onPlaybackError?.invoke() == true
+                    if (!handled) {
+                        _state.update { it.copy(error = "mpv gagal memutar stream lagu ini.") }
+                    }
                 }
             }
             "shutdown" -> _state.update { it.copy(playing = false, loading = false) }

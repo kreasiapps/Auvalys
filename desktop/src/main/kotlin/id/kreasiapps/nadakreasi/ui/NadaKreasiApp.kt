@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -197,10 +198,12 @@ fun NadaKreasiApp(controller: AppController) {
                             darkTheme = state.darkTheme,
                             autostart = state.autostart,
                             uiScale = state.uiScale,
+                            filterAiMusic = state.filterAiMusic,
                             onPage = controller::setPage,
                             onToggleTheme = controller::toggleTheme,
                             onToggleAutostart = controller::toggleAutostart,
                             onCycleUiScale = controller::cycleUiScale,
+                            onToggleAiMusicFilter = controller::toggleAiMusicFilter,
                         )
                         Column(Modifier.weight(1f).fillMaxHeight()) {
                             Header(
@@ -325,10 +328,12 @@ private fun Sidebar(
     darkTheme: Boolean,
     autostart: Boolean,
     uiScale: UiScale,
+    filterAiMusic: Boolean,
     onPage: (Page) -> Unit,
     onToggleTheme: () -> Unit,
     onToggleAutostart: () -> Unit,
     onCycleUiScale: () -> Unit,
+    onToggleAiMusicFilter: () -> Unit,
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -366,6 +371,13 @@ private fun Sidebar(
                 onToggleAutostart,
             )
             NavItem(
+                Icons.Filled.FilterAlt,
+                if (filterAiMusic) "Saring musik AI aktif" else "Saring musik AI mati",
+                filterAiMusic,
+                compact,
+                onToggleAiMusicFilter,
+            )
+            NavItem(
                 Icons.Filled.FormatSize,
                 "Ukuran UI: ${uiScale.label}",
                 false,
@@ -381,7 +393,7 @@ private fun Sidebar(
             )
             if (!compact) {
                 Text(
-                    "v0.1.1 • Linux",
+                    "v0.1.2 • Linux",
                     Modifier.padding(start = 12.dp, top = 10.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,

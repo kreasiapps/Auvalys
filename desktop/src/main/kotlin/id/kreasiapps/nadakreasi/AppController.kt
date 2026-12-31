@@ -22,6 +22,7 @@ import com.auvalys.engine.model.Shelf
 import com.auvalys.engine.model.Track
 import com.auvalys.engine.net.InnerTube
 import id.kreasiapps.nadakreasi.data.LocalPlaylist
+import id.kreasiapps.nadakreasi.filter.AiMusicFilter
 import id.kreasiapps.nadakreasi.data.LocalStore
 import id.kreasiapps.nadakreasi.data.SavedQueue
 import id.kreasiapps.nadakreasi.linux.LinuxAutostart
@@ -66,6 +67,7 @@ data class AppState(
     val darkTheme: Boolean = true,
     val autostart: Boolean = false,
     val uiScale: UiScale = UiScale.NORMAL,
+    val filterAiMusic: Boolean = true,
     val loading: Boolean = false,
     val error: String? = null,
     val homeShelves: List<Shelf> = emptyList(),
@@ -113,6 +115,7 @@ class AppController(
             darkTheme = store.setting("dark_theme")?.toBooleanStrictOrNull() ?: true,
             autostart = LinuxAutostart.isEnabled(),
             uiScale = UiScale.entries.firstOrNull { it.name == store.setting("ui_scale") } ?: UiScale.NORMAL,
+            filterAiMusic = store.setting("filter_ai_music")?.toBooleanStrictOrNull() ?: true,
             favorites = store.favorites(),
             history = store.history(),
             playlists = store.playlists(),
@@ -128,6 +131,14 @@ class AppController(
     private var lyricsJob: Job? = null
     private var saveJob: Job? = null
     private var lastHistoryVideoId: String? = null
+    private var pendingTrack: Track? = null
+    private var pendingCandidates: List<com.auvalys.engine.model.AudioFormat> = emptyList()
+    private var pendingCandidateIndex: Int = 0
+    private var pendingUserAgent: String = ""
+    private var pendingStartPositionMs: Long = 0
+    private var pendingRefreshed: Boolean = false
+    private var pendingNotified: Boolean = false
+    private val attemptedItags = mutableSetOf<Int>()
 
     init {
         val saved = store.loadQueue()
@@ -144,6 +155,8 @@ class AppController(
             saved.tracks.getOrNull(saved.index)?.let { loadLyrics(it) }
         }
         player.onEnded = { next(auto = true) }
+        player.onLoaded = { onPlaybackLoaded() }
+        player.onPlaybackError = { retryPlayback() }
         scope.launch {
             player.state.collect {
                 onPlaybackChanged?.invoke()
@@ -179,6 +192,55 @@ class AppController(
         _state.update { it.copy(uiScale = next) }
     }
 
+    fun toggleAiMusicFilter() {
+        val enabled = !_state.value.filterAiMusic
+        store.putSetting("filter_ai_music", enabled.toString())
+        _state.update { state ->
+            state.copy(
+                filterAiMusic = enabled,
+                homeShelves = if (enabled) AiMusicFilter.filterShelves(state.homeShelves) else state.homeShelves,
+                exploreShelves = if (enabled) AiMusicFilter.filterShelves(state.exploreShelves) else state.exploreShelves,
+                searchResult = if (enabled) state.searchResult?.let(::filteredSearch) else state.searchResult,
+                detail = if (enabled) state.detail?.let(::filteredDetail) else state.detail,
+            )
+        }
+        if (!enabled) {
+            loadHome()
+            if (_state.value.exploreShelves.isNotEmpty()) loadExplore()
+            if (_state.value.searchQuery.isNotBlank()) search(_state.value.searchQuery)
+        }
+    }
+
+    private fun filteredShelves(shelves: List<Shelf>): List<Shelf> =
+        if (_state.value.filterAiMusic) AiMusicFilter.filterShelves(shelves) else shelves
+
+    private fun filteredTracks(tracks: List<Track>): List<Track> =
+        if (_state.value.filterAiMusic) AiMusicFilter.filterTracks(tracks) else tracks
+
+    private fun filteredSearch(result: SearchPage): SearchPage =
+        if (!_state.value.filterAiMusic) result else result.copy(
+            top = result.top?.takeUnless { AiMusicFilter.isAiMusic(it) },
+            shelves = AiMusicFilter.filterShelves(result.shelves),
+        )
+
+    private fun filteredDetail(detail: Detail): Detail =
+        if (!_state.value.filterAiMusic) detail else when (detail) {
+            is Detail.AlbumDetail -> detail.copy(
+                page = detail.page.copy(
+                    tracks = AiMusicFilter.filterTracks(detail.page.tracks),
+                    shelves = AiMusicFilter.filterShelves(detail.page.shelves),
+                    otherVersions = detail.page.otherVersions.filterNot { AiMusicFilter.isAiMusic(it) },
+                ),
+            )
+            is Detail.ArtistDetail -> detail.copy(
+                page = detail.page.copy(shelves = AiMusicFilter.filterShelves(detail.page.shelves)),
+            )
+            is Detail.PlaylistDetail -> detail.copy(
+                page = detail.page.copy(tracks = AiMusicFilter.filterTracks(detail.page.tracks)),
+            )
+            is Detail.ShelfDetail -> detail.copy(shelves = AiMusicFilter.filterShelves(detail.shelves))
+        }
+
     fun toggleAutostart() {
         val enabled = !_state.value.autostart
         runCatching { LinuxAutostart.setEnabled(enabled) }
@@ -192,7 +254,7 @@ class AppController(
             setLoading(true)
             runCatching { withContext(Dispatchers.IO) { youtube.home() } }
                 .onSuccess { page ->
-                    _state.update { it.copy(homeShelves = page.shelves, error = null) }
+                    _state.update { it.copy(homeShelves = filteredShelves(page.shelves), error = null) }
                 }
                 .onFailure { showError("Beranda gagal dimuat", it) }
             setLoading(false)
@@ -205,7 +267,7 @@ class AppController(
             setLoading(true)
             runCatching { withContext(Dispatchers.IO) { youtube.explore() } }
                 .onSuccess { shelves ->
-                    _state.update { it.copy(exploreShelves = shelves, error = null) }
+                    _state.update { it.copy(exploreShelves = filteredShelves(shelves), error = null) }
                 }
                 .onFailure { showError("Jelajahi gagal dimuat", it) }
             setLoading(false)
@@ -227,7 +289,7 @@ class AppController(
                     youtube.search(q, SearchFilter.ALL, withLogin = false)
                 }
             }.onSuccess { result ->
-                _state.update { it.copy(searchResult = result, error = null) }
+                _state.update { it.copy(searchResult = filteredSearch(result), error = null) }
             }.onFailure {
                 showError("Pencarian gagal", it)
             }
@@ -250,7 +312,7 @@ class AppController(
             setLoading(true)
             runCatching { withContext(Dispatchers.IO) { youtube.album(album.browseId) } }
                 .onSuccess { page ->
-                    _state.update { it.copy(detail = Detail.AlbumDetail(page), error = null) }
+                    _state.update { it.copy(detail = filteredDetail(Detail.AlbumDetail(page)), error = null) }
                 }
                 .onFailure { showError("Album gagal dimuat", it) }
             setLoading(false)
@@ -263,7 +325,7 @@ class AppController(
             setLoading(true)
             runCatching { withContext(Dispatchers.IO) { youtube.artist(artist.browseId) } }
                 .onSuccess { page ->
-                    _state.update { it.copy(detail = Detail.ArtistDetail(page), error = null) }
+                    _state.update { it.copy(detail = filteredDetail(Detail.ArtistDetail(page)), error = null) }
                 }
                 .onFailure { showError("Artis gagal dimuat", it) }
             setLoading(false)
@@ -276,7 +338,7 @@ class AppController(
             setLoading(true)
             runCatching { withContext(Dispatchers.IO) { youtube.playlist(playlist.realPlaylistId) } }
                 .onSuccess { page ->
-                    _state.update { it.copy(detail = Detail.PlaylistDetail(page), error = null) }
+                    _state.update { it.copy(detail = filteredDetail(Detail.PlaylistDetail(page)), error = null) }
                 }
                 .onFailure { showError("Playlist gagal dimuat", it) }
             setLoading(false)
@@ -287,9 +349,16 @@ class AppController(
         _state.update { it.copy(detail = null) }
     }
 
-    fun playTracks(tracks: List<Track>, index: Int, radio: Boolean = false) {
-        if (tracks.isEmpty()) return
-        val safeIndex = index.coerceIn(0, tracks.lastIndex)
+    fun playTracks(inputTracks: List<Track>, index: Int, radio: Boolean = false) {
+        if (inputTracks.isEmpty()) return
+        val requestedIndex = index.coerceIn(0, inputTracks.lastIndex)
+        val tracks = if (_state.value.filterAiMusic && inputTracks.size > 1) {
+            inputTracks.filterIndexed { i, track -> i == requestedIndex || !AiMusicFilter.isAiMusic(track) }
+        } else {
+            inputTracks
+        }
+        val safeIndex = tracks.indexOfFirst { it.videoId == inputTracks[requestedIndex].videoId }
+            .takeIf { it >= 0 } ?: requestedIndex.coerceIn(0, tracks.lastIndex)
         _state.update {
             it.copy(
                 queue = tracks,
@@ -307,7 +376,7 @@ class AppController(
                 runCatching { withContext(Dispatchers.IO) { youtube.radio(seed.videoId) } }
                     .onSuccess { radioQueue ->
                         if (_state.value.currentTrack?.videoId == seed.videoId && radioQueue.tracks.isNotEmpty()) {
-                            val merged = (listOf(seed) + radioQueue.tracks.filter { it.videoId != seed.videoId })
+                            val merged = (listOf(seed) + filteredTracks(radioQueue.tracks).filter { it.videoId != seed.videoId })
                                 .distinctBy { it.videoId }
                             _state.update { it.copy(queue = merged, queueIndex = 0) }
                             store.rememberAll(merged)
@@ -324,37 +393,89 @@ class AppController(
         playCurrent()
     }
 
-    private fun playCurrent(startPositionMs: Long = 0) {
+    private fun playCurrent(
+        startPositionMs: Long = 0,
+        refreshed: Boolean = false,
+        excludedItags: Set<Int> = emptySet(),
+    ) {
         val track = _state.value.currentTrack ?: return
         scope.launch {
             _state.update { it.copy(error = null) }
-            loadLyrics(track)
+            if (!refreshed) loadLyrics(track)
             runCatching {
                 val stream = withContext(Dispatchers.IO) { youtube.stream(track.videoId) }
-                val format = stream.formats
-                    .filter { it.url.isNotBlank() }
+                val candidates = stream.formats
+                    .filter { it.url.isNotBlank() && it.itag !in excludedItags }
                     .sortedWith(
                         compareByDescending<com.auvalys.engine.model.AudioFormat> {
                             if (it.bitrate in 1..320_000) it.bitrate else 0
                         }.thenByDescending { it.isOpus }
                     )
-                    .firstOrNull()
-                    ?: error("Tidak ada format audio yang bisa diputar")
-                player.load(format.url, stream.userAgent, startPositionMs)
-            }.onSuccess {
-                if (lastHistoryVideoId != track.videoId) {
-                    lastHistoryVideoId = track.videoId
-                    store.addHistory(track)
-                    refreshLibrary()
+                    .distinctBy { it.itag }
+                if (candidates.isEmpty()) error("Tidak ada format audio lain yang bisa dicoba")
+                pendingTrack = track
+                pendingCandidates = candidates
+                pendingCandidateIndex = 0
+                pendingUserAgent = stream.userAgent
+                pendingStartPositionMs = startPositionMs
+                pendingRefreshed = refreshed
+                if (!refreshed) {
+                    pendingNotified = false
+                    attemptedItags.clear()
                 }
-                LinuxNotifier.nowPlaying(track)
-                onPlaybackChanged?.invoke()
-                saveQueue()
+                loadPendingCandidate()
             }.onFailure {
                 showError("Lagu gagal diputar", it)
                 onPlaybackChanged?.invoke()
             }
         }
+    }
+
+    private suspend fun loadPendingCandidate() {
+        val format = pendingCandidates.getOrNull(pendingCandidateIndex)
+            ?: error("Tidak ada format audio yang bisa diputar")
+        attemptedItags += format.itag
+        player.load(format.url, pendingUserAgent, pendingStartPositionMs)
+        onPlaybackChanged?.invoke()
+        saveQueue()
+    }
+
+    private fun retryPlayback(): Boolean {
+        val track = pendingTrack ?: return false
+        if (_state.value.currentTrack?.videoId != track.videoId) return false
+        scope.launch {
+            if (pendingCandidateIndex + 1 < pendingCandidates.size) {
+                pendingCandidateIndex += 1
+                runCatching { loadPendingCandidate() }
+                    .onFailure { showError("Lagu gagal diputar", it) }
+            } else if (!pendingRefreshed) {
+                playCurrent(
+                    startPositionMs = pendingStartPositionMs,
+                    refreshed = true,
+                    excludedItags = attemptedItags.toSet(),
+                )
+            } else {
+                _state.update {
+                    it.copy(error = "Semua format stream lagu ini gagal diputar. Coba lagu lain atau putar ulang sebentar lagi.")
+                }
+                onPlaybackChanged?.invoke()
+            }
+        }
+        return true
+    }
+
+    private fun onPlaybackLoaded() {
+        val track = pendingTrack ?: _state.value.currentTrack ?: return
+        if (_state.value.currentTrack?.videoId != track.videoId || pendingNotified) return
+        pendingNotified = true
+        if (lastHistoryVideoId != track.videoId) {
+            lastHistoryVideoId = track.videoId
+            store.addHistory(track)
+            refreshLibrary()
+        }
+        LinuxNotifier.nowPlaying(track)
+        onPlaybackChanged?.invoke()
+        saveQueue()
     }
 
     fun togglePlay() {

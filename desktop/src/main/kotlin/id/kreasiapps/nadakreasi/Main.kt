@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 fun main(args: Array<String>) {
     when {
         args.contains("--version") -> {
-            println("NadaKreasi 0.1.1")
+            println("NadaKreasi 0.1.2")
             return
         }
         args.firstOrNull() == "--smoke-search" -> {
