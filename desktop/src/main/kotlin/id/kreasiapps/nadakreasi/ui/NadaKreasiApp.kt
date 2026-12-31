@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Home
@@ -71,9 +72,11 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -87,6 +90,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -106,6 +112,7 @@ import id.kreasiapps.nadakreasi.AppController
 import id.kreasiapps.nadakreasi.Detail
 import id.kreasiapps.nadakreasi.Page
 import id.kreasiapps.nadakreasi.RepeatMode
+import id.kreasiapps.nadakreasi.UiScale
 
 private val KreasiOrange = Color(0xFFEA580C)
 
@@ -120,9 +127,14 @@ fun NadaKreasiTheme(dark: Boolean, content: @Composable () -> Unit) {
             onPrimaryContainer = Color(0xFFFFEDD5),
             secondaryContainer = Color(0xFF7C2D12),
             onSecondaryContainer = Color.White,
-            background = Color(0xFF111111),
-            surface = Color(0xFF1B1B1B),
-            surfaceVariant = Color(0xFF292929),
+            background = Color(0xFF121110),
+            onBackground = Color(0xFFF5F0EB),
+            surface = Color(0xFF1C1917),
+            onSurface = Color(0xFFF5F0EB),
+            surfaceVariant = Color(0xFF292524),
+            onSurfaceVariant = Color(0xFFCFC4BB),
+            outline = Color(0xFF57534E),
+            outlineVariant = Color(0xFF44403C),
         )
     } else {
         lightColorScheme(
@@ -133,12 +145,28 @@ fun NadaKreasiTheme(dark: Boolean, content: @Composable () -> Unit) {
             onPrimaryContainer = Color(0xFF7C2D12),
             secondaryContainer = Color(0xFFFFEDD5),
             onSecondaryContainer = Color(0xFF7C2D12),
-            background = Color(0xFFFFFBF7),
+            background = Color(0xFFF6F6F4),
+            onBackground = Color(0xFF201713),
             surface = Color.White,
-            surfaceVariant = Color(0xFFFFEDD5),
+            onSurface = Color(0xFF201713),
+            surfaceVariant = Color(0xFFF3EDE8),
+            onSurfaceVariant = Color(0xFF6B5D55),
+            outline = Color(0xFFC9BBAE),
+            outlineVariant = Color(0xFFE7DDD4),
         )
     }
-    MaterialTheme(colorScheme = colors, content = content)
+    val typography = Typography(
+        headlineLarge = TextStyle(fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold),
+        headlineMedium = TextStyle(fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold),
+        titleLarge = TextStyle(fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold),
+        titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
+        bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 22.sp),
+        bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
+        bodySmall = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp),
+        labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold),
+        labelMedium = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium),
+    )
+    MaterialTheme(colorScheme = colors, typography = typography, content = content)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -151,6 +179,13 @@ fun NadaKreasiApp(controller: AppController) {
     var showCreatePlaylist by remember { mutableStateOf(false) }
 
     NadaKreasiTheme(state.darkTheme) {
+        val baseDensity = LocalDensity.current
+        CompositionLocalProvider(
+            LocalDensity provides Density(
+                density = baseDensity.density * state.uiScale.factor,
+                fontScale = baseDensity.fontScale,
+            ),
+        ) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val compact = maxWidth < 900.dp
@@ -161,9 +196,11 @@ fun NadaKreasiApp(controller: AppController) {
                             page = state.page,
                             darkTheme = state.darkTheme,
                             autostart = state.autostart,
+                            uiScale = state.uiScale,
                             onPage = controller::setPage,
                             onToggleTheme = controller::toggleTheme,
                             onToggleAutostart = controller::toggleAutostart,
+                            onCycleUiScale = controller::cycleUiScale,
                         )
                         Column(Modifier.weight(1f).fillMaxHeight()) {
                             Header(
@@ -278,6 +315,7 @@ fun NadaKreasiApp(controller: AppController) {
             )
         }
     }
+    }
 }
 
 @Composable
@@ -286,13 +324,15 @@ private fun Sidebar(
     page: Page,
     darkTheme: Boolean,
     autostart: Boolean,
+    uiScale: UiScale,
     onPage: (Page) -> Unit,
     onToggleTheme: () -> Unit,
     onToggleAutostart: () -> Unit,
+    onCycleUiScale: () -> Unit,
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.width(if (compact) 76.dp else 228.dp).fillMaxHeight(),
+        modifier = Modifier.width(if (compact) 76.dp else 232.dp).fillMaxHeight(),
     ) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -300,13 +340,13 @@ private fun Sidebar(
                     Modifier.size(42.dp).clip(CircleShape).background(KreasiOrange),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Filled.MusicNote, null, tint = Color.White)
+                    Icon(Icons.Filled.MusicNote, null, tint = Color.White, modifier = Modifier.size(24.dp))
                 }
                 if (!compact) {
                     Spacer(Modifier.width(10.dp))
                     Column {
-                        Text("NadaKreasi", fontWeight = FontWeight.Bold, fontSize = 19.sp)
-                        Text("Kreasi Apps", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                        Text("NadaKreasi", fontWeight = FontWeight.Bold, fontSize = 19.sp, lineHeight = 23.sp)
+                        Text("Kreasi Apps", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.5.sp, lineHeight = 16.sp)
                     }
                 }
             }
@@ -326,6 +366,13 @@ private fun Sidebar(
                 onToggleAutostart,
             )
             NavItem(
+                Icons.Filled.FormatSize,
+                "Ukuran UI: ${uiScale.label}",
+                false,
+                compact,
+                onCycleUiScale,
+            )
+            NavItem(
                 if (darkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
                 if (darkTheme) "Mode terang" else "Mode gelap",
                 false,
@@ -334,7 +381,7 @@ private fun Sidebar(
             )
             if (!compact) {
                 Text(
-                    "v0.1.0 • Linux",
+                    "v0.1.1 • Linux",
                     Modifier.padding(start = 12.dp, top = 10.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,
@@ -358,18 +405,19 @@ private fun NavItem(
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable(onClick = onClick),
     ) {
         Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+            Modifier.height(46.dp).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = if (compact) Arrangement.Center else Arrangement.Start,
         ) {
             Icon(
                 icon,
                 label,
+                modifier = Modifier.size(22.dp),
                 tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             )
             if (!compact) {
                 Spacer(Modifier.width(12.dp))
-                Text(label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+                Text(label, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
             }
         }
     }
@@ -392,7 +440,7 @@ private fun Header(
             modifier = Modifier.weight(1f),
             singleLine = true,
             placeholder = { Text("Cari lagu, album, artis, playlist…") },
-            leadingIcon = { Icon(Icons.Filled.Search, null) },
+            leadingIcon = { Icon(Icons.Filled.Search, null, Modifier.size(22.dp)) },
             shape = RoundedCornerShape(28.dp),
         )
         Spacer(Modifier.width(10.dp))
@@ -533,7 +581,7 @@ private fun DetailScreen(
                 detail.page.album.artists.joinToString(", ") { it.name }.ifBlank { null },
                 detail.page.album.year?.toString(),
                 detail.page.summary,
-            ).joinToString(" • "),
+            ).joinUniqueParts(),
             thumbnails = detail.page.album.thumbnails,
             tracks = detail.page.tracks,
             shelves = detail.page.shelves,
@@ -547,7 +595,7 @@ private fun DetailScreen(
                 detail.page.playlist.author?.name,
                 detail.page.playlist.subtitle,
                 detail.page.count?.let { "$it lagu" },
-            ).joinToString(" • "),
+            ).joinUniqueParts(),
             thumbnails = detail.page.playlist.thumbnails,
             tracks = detail.page.tracks,
             shelves = emptyList(),
@@ -567,7 +615,7 @@ private fun DetailScreen(
                         detail.page.artist.subtitle,
                         detail.page.monthlyListeners,
                         detail.page.subscribers,
-                    ).joinToString(" • "),
+                    ).joinUniqueParts(),
                     thumbnails = detail.page.artist.thumbnails,
                     onBack = controller::closeDetail,
                 )
@@ -707,7 +755,7 @@ private fun LibraryScreen(
         }
         items(state.playlists) { playlist ->
             Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                 shape = RoundedCornerShape(18.dp),
             ) {
                 Column(Modifier.padding(16.dp)) {
@@ -1006,7 +1054,7 @@ private fun MusicCard(item: MusicItem, wide: Boolean = false, onClick: () -> Uni
         onClick = onClick,
         modifier = Modifier.width(if (wide) 320.dp else 176.dp),
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         Column(Modifier.padding(12.dp)) {
             Cover(
@@ -1015,7 +1063,7 @@ private fun MusicCard(item: MusicItem, wide: Boolean = false, onClick: () -> Uni
                 rounded = 14.dp,
             )
             Spacer(Modifier.height(10.dp))
-            Text(item.title, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(item.title, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
                 itemSubtitle(item),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1040,9 +1088,10 @@ private fun TrackRow(
     var menuOpen by remember { mutableStateOf(false) }
     ListItem(
         modifier = Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onPlay),
-        leadingContent = { Cover(track.thumbnails, Modifier.size(52.dp), rounded = 9.dp) },
+        colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
+        leadingContent = { Cover(track.thumbnails, Modifier.size(54.dp), rounded = 10.dp) },
         headlineContent = {
-            Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+            Text(track.title, fontSize = 15.sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
         },
         supportingContent = {
             Text(
@@ -1050,7 +1099,10 @@ private fun TrackRow(
                     track.artistNames.ifBlank { null },
                     track.album?.title,
                     track.durationSec?.let { formatTime(it * 1000L) },
-                ).joinToString(" • "),
+                ).joinUniqueParts(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1142,7 +1194,7 @@ private fun SectionTitle(title: String) {
 @Composable
 private fun EmptyState(text: String, action: String? = null, onAction: (() -> Unit)? = null) {
     Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         shape = RoundedCornerShape(18.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -1227,12 +1279,12 @@ private fun itemSubtitle(item: MusicItem): String = when (item) {
     is Track -> listOfNotNull(
         item.artistNames.ifBlank { null },
         item.durationSec?.let { formatTime(it * 1000L) },
-    ).joinToString(" • ")
+    ).joinUniqueParts()
     is Album -> listOfNotNull(
         item.kind,
         item.artists.joinToString(", ") { it.name }.ifBlank { null },
         item.year?.toString(),
-    ).joinToString(" • ")
+    ).joinUniqueParts()
     is Artist -> item.subtitle ?: "Artis"
     is Playlist -> listOfNotNull(item.author?.name, item.subtitle, item.count?.let { "$it lagu" })
         .joinToString(" • ")
@@ -1249,4 +1301,13 @@ private fun formatTime(ms: Long): String {
     } else {
         "%d:%02d".format(minutes, seconds)
     }
+}
+
+
+private fun List<String?>.joinUniqueParts(): String {
+    val parts = mapNotNull { it?.trim()?.takeIf(String::isNotBlank) }
+    return parts.filterIndexed { index, part ->
+        parts.none { other -> other !== part && other.contains(part, ignoreCase = true) } &&
+            parts.indexOfFirst { it.equals(part, ignoreCase = true) } == index
+    }.joinToString(" • ")
 }

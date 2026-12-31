@@ -4,7 +4,7 @@ NadaKreasi adalah aplikasi desktop Linux dari Kreasi Apps yang dibangun di atas 
 
 ## Status
 
-Versi `0.1.0` adalah MVP untuk Linux Mint/Ubuntu x86_64:
+Versi `0.1.1` adalah MVP untuk Linux Mint/Ubuntu x86_64:
 
 - Beranda dan Jelajahi
 - Pencarian lagu, album, artis, dan playlist
@@ -14,6 +14,7 @@ Versi `0.1.0` adalah MVP untuk Linux Mint/Ubuntu x86_64:
 - Favorit, playlist lokal, riwayat, dan antrean persisten
 - MPRIS dan notifikasi lagu
 - Satu instance dan autostart opsional
+- Tema terang/gelap dan ukuran UI Kecil/Normal/Besar yang tersimpan
 - Paket `.deb` dengan JRE terbundel
 
 Fitur akun Auvalys, Dengar Bersama, Titik Temu, chat, Hi-Fi, dan cloud backup tidak diaktifkan karena servernya tidak termasuk dalam source ini. Login YouTube juga belum termasuk MVP.
@@ -29,7 +30,7 @@ Paket `.deb` membutuhkan:
 Di Linux Mint/Ubuntu:
 
 ```bash
-sudo apt install ./nadakreasi_0.1.0_amd64.deb
+sudo apt install ./nadakreasi_0.1.1_amd64.deb
 ```
 
 Bila apt meminta dependensi tambahan, jalankan:

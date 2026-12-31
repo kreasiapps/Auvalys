@@ -48,6 +48,12 @@ enum class Page { HOME, EXPLORE, SEARCH, LIBRARY, QUEUE, LYRICS }
 
 enum class RepeatMode { OFF, ALL, ONE }
 
+enum class UiScale(val label: String, val factor: Float) {
+    SMALL("Kecil", 0.90f),
+    NORMAL("Normal", 1.00f),
+    LARGE("Besar", 1.12f),
+}
+
 sealed interface Detail {
     data class AlbumDetail(val page: AlbumPage) : Detail
     data class ArtistDetail(val page: ArtistPage) : Detail
@@ -59,6 +65,7 @@ data class AppState(
     val page: Page = Page.HOME,
     val darkTheme: Boolean = true,
     val autostart: Boolean = false,
+    val uiScale: UiScale = UiScale.NORMAL,
     val loading: Boolean = false,
     val error: String? = null,
     val homeShelves: List<Shelf> = emptyList(),
@@ -105,6 +112,7 @@ class AppController(
         AppState(
             darkTheme = store.setting("dark_theme")?.toBooleanStrictOrNull() ?: true,
             autostart = LinuxAutostart.isEnabled(),
+            uiScale = UiScale.entries.firstOrNull { it.name == store.setting("ui_scale") } ?: UiScale.NORMAL,
             favorites = store.favorites(),
             history = store.history(),
             playlists = store.playlists(),
@@ -163,6 +171,12 @@ class AppController(
         val dark = !_state.value.darkTheme
         store.putSetting("dark_theme", dark.toString())
         _state.update { it.copy(darkTheme = dark) }
+    }
+
+    fun cycleUiScale() {
+        val next = UiScale.entries[( _state.value.uiScale.ordinal + 1) % UiScale.entries.size]
+        store.putSetting("ui_scale", next.name)
+        _state.update { it.copy(uiScale = next) }
     }
 
     fun toggleAutostart() {
