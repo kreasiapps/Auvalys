@@ -53,6 +53,7 @@ interface PlayerEngine : AutoCloseable {
     suspend fun pause()
     suspend fun seekTo(positionMs: Long)
     suspend fun setVolume(volume: Float)
+    suspend fun setEqualizer(filter: String)
     suspend fun stop()
 }
 
@@ -75,6 +76,7 @@ class MpvPlayer(
     private var writer: BufferedWriter? = null
     private var readerJob: Job? = null
     private val writeLock = Any()
+    private var equalizerFilter: String = ""
 
     suspend fun start() {
         if (process?.isAlive == true && channel?.isOpen == true) return
@@ -129,6 +131,7 @@ class MpvPlayer(
                 )
             }
             readerJob = scope.launch(Dispatchers.IO) { readEvents() }
+            if (equalizerFilter.isNotBlank()) command("set_property", "af", equalizerFilter)
             observe(1, "time-pos")
             observe(2, "duration")
             observe(3, "pause")
@@ -148,6 +151,7 @@ class MpvPlayer(
             )
         }
         command("set_property", "user-agent", userAgent)
+        command("set_property", "af", equalizerFilter)
         command("set_property", "pause", false)
         if (startPositionMs > 0) {
             command(
@@ -184,6 +188,11 @@ class MpvPlayer(
         val value = volume.coerceIn(0f, 1.5f)
         _state.update { it.copy(volume = value) }
         if (process?.isAlive == true) command("set_property", "volume", value * 100.0)
+    }
+
+    override suspend fun setEqualizer(filter: String) {
+        equalizerFilter = filter
+        if (process?.isAlive == true) command("set_property", "af", filter)
     }
 
     override suspend fun stop() {

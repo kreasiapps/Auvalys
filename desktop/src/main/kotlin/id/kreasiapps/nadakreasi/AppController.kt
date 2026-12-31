@@ -21,12 +21,15 @@ import com.auvalys.engine.model.SearchPage
 import com.auvalys.engine.model.Shelf
 import com.auvalys.engine.model.Track
 import com.auvalys.engine.net.InnerTube
+import id.kreasiapps.nadakreasi.data.AppPaths
+import id.kreasiapps.nadakreasi.data.DownloadedTrack
 import id.kreasiapps.nadakreasi.data.LocalPlaylist
 import id.kreasiapps.nadakreasi.filter.AiMusicFilter
 import id.kreasiapps.nadakreasi.data.LocalStore
 import id.kreasiapps.nadakreasi.data.SavedQueue
 import id.kreasiapps.nadakreasi.linux.LinuxAutostart
 import id.kreasiapps.nadakreasi.linux.LinuxNotifier
+import id.kreasiapps.nadakreasi.player.Equalizer
 import id.kreasiapps.nadakreasi.player.MpvPlayer
 import id.kreasiapps.nadakreasi.player.PlayerState
 import kotlinx.coroutines.CoroutineScope
@@ -42,10 +45,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
-enum class Page { HOME, EXPLORE, SEARCH, LIBRARY, QUEUE, LYRICS }
+enum class Page { HOME, EXPLORE, SEARCH, LIBRARY, DOWNLOADS, EQUALIZER, QUEUE, LYRICS }
 
 enum class RepeatMode { OFF, ALL, ONE }
 
@@ -83,6 +88,11 @@ data class AppState(
     val history: List<Track> = emptyList(),
     val playlists: List<LocalPlaylist> = emptyList(),
     val favoriteIds: Set<String> = emptySet(),
+    val downloads: List<DownloadedTrack> = emptyList(),
+    val downloadProgress: Map<String, Float> = emptyMap(),
+    val equalizerEnabled: Boolean = true,
+    val equalizerPreset: String = "Flat",
+    val equalizerGains: List<Float> = Equalizer.presets.getValue("Flat"),
     val lyrics: LyricsDoc = LyricsDoc.EMPTY,
     val lyricsSource: String? = null,
     val lyricsLoading: Boolean = false,
@@ -120,6 +130,10 @@ class AppController(
             history = store.history(),
             playlists = store.playlists(),
             favoriteIds = store.favorites().map { it.videoId }.toSet(),
+            downloads = store.downloads().filter { File(it.path).isFile },
+            equalizerEnabled = store.setting("equalizer_enabled")?.toBooleanStrictOrNull() ?: true,
+            equalizerPreset = store.setting("equalizer_preset") ?: "Flat",
+            equalizerGains = Equalizer.decode(store.setting("equalizer_gains")),
         )
     )
     val state: StateFlow<AppState> = _state.asStateFlow()
@@ -158,6 +172,9 @@ class AppController(
         player.onLoaded = { onPlaybackLoaded() }
         player.onPlaybackError = { retryPlayback() }
         scope.launch {
+            player.setEqualizer(Equalizer.mpvFilter(_state.value.equalizerGains, _state.value.equalizerEnabled))
+        }
+        scope.launch {
             player.state.collect {
                 onPlaybackChanged?.invoke()
                 scheduleSave()
@@ -172,6 +189,7 @@ class AppController(
             Page.HOME -> if (_state.value.homeShelves.isEmpty()) loadHome()
             Page.EXPLORE -> if (_state.value.exploreShelves.isEmpty()) loadExplore()
             Page.LIBRARY -> refreshLibrary()
+            Page.DOWNLOADS -> refreshDownloads()
             else -> Unit
         }
     }
@@ -246,6 +264,158 @@ class AppController(
         runCatching { LinuxAutostart.setEnabled(enabled) }
             .onSuccess { _state.update { it.copy(autostart = enabled) } }
             .onFailure { showError("Autostart gagal diubah", it) }
+    }
+
+    fun refreshDownloads() {
+        _state.update { it.copy(downloads = store.downloads().filter { d -> File(d.path).isFile }) }
+    }
+
+    fun downloadTrack(track: Track) {
+        if (_state.value.downloads.any { it.track.videoId == track.videoId }) return
+        if (track.videoId in _state.value.downloadProgress) return
+        _state.update { it.copy(downloadProgress = it.downloadProgress + (track.videoId to 0f), error = null) }
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val stream = youtube.stream(track.videoId)
+                    val candidates = stream.formats
+                        .filter { it.url.isNotBlank() }
+                        .sortedWith(
+                            compareByDescending<com.auvalys.engine.model.AudioFormat> {
+                                if (it.bitrate in 1..320_000) it.bitrate else 0
+                            }.thenByDescending { it.isOpus }
+                        )
+                        .distinctBy { it.itag }
+                    if (candidates.isEmpty()) error("Tidak ada format audio untuk diunduh")
+                    var lastError: Throwable? = null
+                    for (format in candidates) {
+                        try {
+                            val extension = when {
+                                format.mimeType.contains("opus") -> "opus"
+                                format.container == "mp4" -> "m4a"
+                                format.container == "webm" -> "webm"
+                                format.container == "ogg" -> "ogg"
+                                else -> format.container.ifBlank { "audio" }
+                            }
+                            val baseName = safeFileName(
+                                listOf(track.artistNames, track.title).filter { it.isNotBlank() }.joinToString(" - ")
+                            )
+                            val target = uniqueFile(File(AppPaths.musicDir, "$baseName.$extension"))
+                            val part = File(target.parentFile, target.name + ".part")
+                            downloadUrl(format.url, stream.userAgent, part) { progress ->
+                                _state.update {
+                                    it.copy(downloadProgress = it.downloadProgress + (track.videoId to progress))
+                                }
+                            }
+                            if (!part.renameTo(target)) {
+                                part.copyTo(target, overwrite = true)
+                                part.delete()
+                            }
+                            store.saveDownload(track, target)
+                            return@withContext target
+                        } catch (e: Throwable) {
+                            lastError = e
+                        }
+                    }
+                    throw lastError ?: IllegalStateException("Unduhan gagal")
+                }
+            }.onSuccess {
+                refreshDownloads()
+            }.onFailure {
+                showError("Unduhan gagal", it)
+            }
+            _state.update { it.copy(downloadProgress = it.downloadProgress - track.videoId) }
+        }
+    }
+
+    private fun downloadUrl(url: String, userAgent: String, target: File, onProgress: (Float) -> Unit) {
+        target.parentFile?.mkdirs()
+        val request = Request.Builder().url(url).header("User-Agent", userAgent).get().build()
+        http.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) error("HTTP ${response.code}")
+            val body = response.body ?: error("Respons unduhan kosong")
+            val total = body.contentLength()
+            var copied = 0L
+            body.byteStream().use { input ->
+                target.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                        copied += read
+                        if (total > 0) onProgress((copied.toFloat() / total).coerceIn(0f, 1f))
+                    }
+                }
+            }
+            if (copied <= 0) error("File unduhan kosong")
+            onProgress(1f)
+        }
+    }
+
+    private fun safeFileName(value: String): String =
+        value.replace(Regex("""[\\/:*?"<>|]"""), "_")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+            .take(150)
+            .ifBlank { "Lagu NadaKreasi" }
+
+    private fun uniqueFile(file: File): File {
+        if (!file.exists()) return file
+        val stem = file.nameWithoutExtension
+        val extension = file.extension
+        var index = 2
+        while (true) {
+            val candidate = File(file.parentFile, "$stem ($index).$extension")
+            if (!candidate.exists()) return candidate
+            index++
+        }
+    }
+
+    fun deleteDownload(download: DownloadedTrack) {
+        runCatching { File(download.path).delete() }
+        store.deleteDownload(download.track.videoId)
+        refreshDownloads()
+    }
+
+    fun openDownloadsFolder() {
+        runCatching {
+            ProcessBuilder("xdg-open", AppPaths.musicDir.absolutePath).start()
+        }.onFailure { showError("Folder unduhan gagal dibuka", it) }
+    }
+
+    fun setEqualizerEnabled(enabled: Boolean) {
+        store.putSetting("equalizer_enabled", enabled.toString())
+        _state.update { it.copy(equalizerEnabled = enabled) }
+        applyEqualizer()
+    }
+
+    fun setEqualizerPreset(name: String) {
+        val gains = Equalizer.presets[name] ?: return
+        store.putSetting("equalizer_preset", name)
+        store.putSetting("equalizer_gains", Equalizer.encode(gains))
+        _state.update { it.copy(equalizerPreset = name, equalizerGains = gains, equalizerEnabled = true) }
+        store.putSetting("equalizer_enabled", "true")
+        applyEqualizer()
+    }
+
+    fun setEqualizerGain(index: Int, gain: Float) {
+        if (index !in Equalizer.bandsHz.indices) return
+        val gains = Equalizer.normalize(_state.value.equalizerGains).toMutableList()
+        gains[index] = gain.coerceIn(-12f, 12f)
+        store.putSetting("equalizer_preset", "Custom")
+        store.putSetting("equalizer_gains", Equalizer.encode(gains))
+        _state.update { it.copy(equalizerPreset = "Custom", equalizerGains = gains) }
+        applyEqualizer()
+    }
+
+    fun resetEqualizer() = setEqualizerPreset("Flat")
+
+    private fun applyEqualizer() {
+        val state = _state.value
+        scope.launch {
+            player.setEqualizer(Equalizer.mpvFilter(state.equalizerGains, state.equalizerEnabled))
+        }
     }
 
     fun loadHome() {
@@ -397,11 +567,27 @@ class AppController(
         startPositionMs: Long = 0,
         refreshed: Boolean = false,
         excludedItags: Set<Int> = emptySet(),
+        bypassLocal: Boolean = false,
     ) {
         val track = _state.value.currentTrack ?: return
         scope.launch {
             _state.update { it.copy(error = null) }
             if (!refreshed) loadLyrics(track)
+            val localFile = if (bypassLocal) null else store.download(track.videoId)?.path?.let(::File)?.takeIf { it.isFile }
+            if (localFile != null) {
+                pendingTrack = track
+                pendingCandidates = emptyList()
+                pendingCandidateIndex = 0
+                pendingStartPositionMs = startPositionMs
+                pendingRefreshed = false
+                pendingNotified = false
+                attemptedItags.clear()
+                runCatching { player.load(localFile.absolutePath, "NadaKreasi", startPositionMs) }
+                    .onFailure { showError("File unduhan gagal diputar", it) }
+                onPlaybackChanged?.invoke()
+                saveQueue()
+                return@launch
+            }
             runCatching {
                 val stream = withContext(Dispatchers.IO) { youtube.stream(track.videoId) }
                 val candidates = stream.formats
@@ -444,7 +630,9 @@ class AppController(
         val track = pendingTrack ?: return false
         if (_state.value.currentTrack?.videoId != track.videoId) return false
         scope.launch {
-            if (pendingCandidateIndex + 1 < pendingCandidates.size) {
+            if (pendingCandidates.isEmpty()) {
+                playCurrent(startPositionMs = pendingStartPositionMs, bypassLocal = true)
+            } else if (pendingCandidateIndex + 1 < pendingCandidates.size) {
                 pendingCandidateIndex += 1
                 runCatching { loadPendingCandidate() }
                     .onFailure { showError("Lagu gagal diputar", it) }

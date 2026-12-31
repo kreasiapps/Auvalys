@@ -31,6 +31,9 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.FormatSize
@@ -69,7 +72,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -114,6 +120,7 @@ import id.kreasiapps.nadakreasi.Detail
 import id.kreasiapps.nadakreasi.Page
 import id.kreasiapps.nadakreasi.RepeatMode
 import id.kreasiapps.nadakreasi.UiScale
+import id.kreasiapps.nadakreasi.player.Equalizer
 
 private val KreasiOrange = Color(0xFFEA580C)
 
@@ -276,6 +283,8 @@ fun NadaKreasiApp(controller: AppController) {
                                         onCreatePlaylist = { showCreatePlaylist = true },
                                         onAddToPlaylist = { trackForPlaylist = it },
                                     )
+                                    state.page == Page.DOWNLOADS -> DownloadsScreen(controller)
+                                    state.page == Page.EQUALIZER -> EqualizerScreen(controller)
                                     state.page == Page.QUEUE -> QueueScreen(controller)
                                     state.page == Page.LYRICS -> LyricsScreen(controller)
                                 }
@@ -360,6 +369,8 @@ private fun Sidebar(
             NavItem(Icons.Filled.Explore, "Jelajahi", page == Page.EXPLORE, compact) { onPage(Page.EXPLORE) }
             NavItem(Icons.Filled.Search, "Cari", page == Page.SEARCH, compact) { onPage(Page.SEARCH) }
             NavItem(Icons.Filled.LibraryMusic, "Library", page == Page.LIBRARY, compact) { onPage(Page.LIBRARY) }
+            NavItem(Icons.Filled.Download, "Unduhan", page == Page.DOWNLOADS, compact) { onPage(Page.DOWNLOADS) }
+            NavItem(Icons.Filled.Equalizer, "Equalizer", page == Page.EQUALIZER, compact) { onPage(Page.EQUALIZER) }
             NavItem(Icons.AutoMirrored.Filled.QueueMusic, "Antrean", page == Page.QUEUE, compact) { onPage(Page.QUEUE) }
             NavItem(Icons.Filled.Lyrics, "Lirik", page == Page.LYRICS, compact) { onPage(Page.LYRICS) }
             Spacer(Modifier.weight(1f))
@@ -393,7 +404,7 @@ private fun Sidebar(
             )
             if (!compact) {
                 Text(
-                    "v0.1.2 • Linux",
+                    "v0.2.0 • Linux",
                     Modifier.padding(start = 12.dp, top = 10.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,
@@ -522,6 +533,9 @@ private fun ShelfSection(
                         onPlay = { controller.playTracks(tracks, index) },
                         onToggleFavorite = { controller.toggleFavorite(track) },
                         onAddToPlaylist = { onAddToPlaylist(track) },
+                        downloaded = controller.state.collectAsState().value.downloads.any { it.track.videoId == track.videoId },
+                        downloadProgress = controller.state.collectAsState().value.downloadProgress[track.videoId],
+                        onDownload = { controller.downloadTrack(track) },
                     )
                 }
             }
@@ -684,6 +698,9 @@ private fun TrackListDetail(
                 onPlay = { controller.playTracks(tracks, index) },
                 onToggleFavorite = { controller.toggleFavorite(track) },
                 onAddToPlaylist = { onAddToPlaylist(track) },
+                downloaded = controller.state.collectAsState().value.downloads.any { it.track.videoId == track.videoId },
+                downloadProgress = controller.state.collectAsState().value.downloadProgress[track.videoId],
+                onDownload = { controller.downloadTrack(track) },
             )
         }
         items(shelves) { shelf ->
@@ -754,6 +771,9 @@ private fun LibraryScreen(
                             onPlay = { controller.playTracks(state.favorites, index) },
                             onToggleFavorite = { controller.toggleFavorite(track) },
                             onAddToPlaylist = { onAddToPlaylist(track) },
+                            downloaded = state.downloads.any { it.track.videoId == track.videoId },
+                            downloadProgress = state.downloadProgress[track.videoId],
+                            onDownload = { controller.downloadTrack(track) },
                         )
                     }
                 }
@@ -799,6 +819,9 @@ private fun LibraryScreen(
                                 onToggleFavorite = { controller.toggleFavorite(track) },
                                 onAddToPlaylist = { onAddToPlaylist(track) },
                                 onRemove = { controller.removeFromPlaylist(playlist.id, track) },
+                                downloaded = state.downloads.any { it.track.videoId == track.videoId },
+                                downloadProgress = state.downloadProgress[track.videoId],
+                                onDownload = { controller.downloadTrack(track) },
                             )
                         }
                     }
@@ -818,6 +841,9 @@ private fun LibraryScreen(
                             onPlay = { controller.playTracks(state.history, index) },
                             onToggleFavorite = { controller.toggleFavorite(track) },
                             onAddToPlaylist = { onAddToPlaylist(track) },
+                            downloaded = state.downloads.any { it.track.videoId == track.videoId },
+                            downloadProgress = state.downloadProgress[track.videoId],
+                            onDownload = { controller.downloadTrack(track) },
                         )
                     }
                 }
@@ -859,6 +885,9 @@ private fun QueueScreen(controller: AppController) {
                     onToggleFavorite = { controller.toggleFavorite(track) },
                     onAddToPlaylist = {},
                     showMenu = false,
+                    downloaded = state.downloads.any { it.track.videoId == track.videoId },
+                    downloadProgress = state.downloadProgress[track.videoId],
+                    onDownload = { controller.downloadTrack(track) },
                 )
             }
         }
@@ -930,6 +959,152 @@ private fun LyricsScreen(controller: AppController) {
 }
 
 @Composable
+private fun DownloadsScreen(controller: AppController) {
+    val state by controller.state.collectAsState()
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(22.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Unduhan", fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "${state.downloads.size} lagu • tersimpan di ~/Music/NadaKreasi • diputar offline lebih dulu",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Button(onClick = controller::openDownloadsFolder) {
+                    Icon(Icons.Filled.FolderOpen, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Buka folder")
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+        if (state.downloads.isEmpty() && state.downloadProgress.isEmpty()) {
+            item { EmptyState("Belum ada unduhan. Tekan ikon unduh pada lagu untuk menyimpannya offline.") }
+        }
+        items(state.downloads) { download ->
+            val index = state.downloads.indexOf(download)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Column(Modifier.padding(10.dp)) {
+                    TrackRow(
+                        track = download.track,
+                        isFavorite = download.track.videoId in state.favoriteIds,
+                        onPlay = { controller.playTracks(state.downloads.map { it.track }, index) },
+                        onToggleFavorite = { controller.toggleFavorite(download.track) },
+                        onAddToPlaylist = {},
+                        downloaded = true,
+                    )
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "${formatBytes(download.sizeBytes)} • ${download.path}",
+                            Modifier.weight(1f),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        TextButton(onClick = { controller.deleteDownload(download) }) {
+                            Icon(Icons.Filled.Delete, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Hapus")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EqualizerScreen(controller: AppController) {
+    val state by controller.state.collectAsState()
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(22.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Equalizer", fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "10 band • preset ${state.equalizerPreset} • perubahan langsung terdengar di mpv",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(if (state.equalizerEnabled) "Aktif" else "Mati", fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.width(8.dp))
+                Switch(
+                    checked = state.equalizerEnabled,
+                    onCheckedChange = controller::setEqualizerEnabled,
+                )
+            }
+        }
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(Equalizer.presets.keys.toList()) { preset ->
+                    FilterChip(
+                        selected = state.equalizerPreset == preset,
+                        onClick = { controller.setEqualizerPreset(preset) },
+                        label = { Text(preset) },
+                    )
+                }
+            }
+        }
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                shape = RoundedCornerShape(18.dp),
+            ) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Equalizer.bandLabels.forEachIndexed { index, label ->
+                        val gain = state.equalizerGains.getOrElse(index) { 0f }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(label, Modifier.width(52.dp), fontWeight = FontWeight.SemiBold)
+                            Slider(
+                                value = gain,
+                                onValueChange = { controller.setEqualizerGain(index, it) },
+                                valueRange = -12f..12f,
+                                steps = 47,
+                                enabled = state.equalizerEnabled,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                "%+.1f dB".format(gain),
+                                Modifier.width(72.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Row {
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = controller::resetEqualizer) { Text("Reset Flat") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatBytes(bytes: Long): String = when {
+    bytes >= 1024L * 1024L -> "%.1f MB".format(bytes / 1024.0 / 1024.0)
+    bytes >= 1024L -> "%.1f KB".format(bytes / 1024.0)
+    else -> "$bytes B"
+}
+
+@Composable
 private fun PlayerBar(
     controller: AppController,
     onOpenLyrics: () -> Unit,
@@ -973,6 +1148,20 @@ private fun PlayerBar(
                         if (track?.videoId in state.favoriteIds) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                         "Favorit",
                         tint = if (track?.videoId in state.favoriteIds) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                    )
+                }
+                IconButton(
+                    onClick = { track?.let(controller::downloadTrack) },
+                    enabled = track != null && state.downloads.none { it.track.videoId == track.videoId },
+                ) {
+                    Icon(
+                        Icons.Filled.Download,
+                        "Unduh lagu",
+                        tint = if (state.downloads.any { it.track.videoId == track?.videoId }) {
                             MaterialTheme.colorScheme.primary
                         } else {
                             MaterialTheme.colorScheme.onSurface
@@ -1096,6 +1285,9 @@ private fun TrackRow(
     onAddToPlaylist: () -> Unit,
     onRemove: (() -> Unit)? = null,
     showMenu: Boolean = true,
+    downloaded: Boolean = false,
+    downloadProgress: Float? = null,
+    onDownload: () -> Unit = {},
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     ListItem(
@@ -1121,6 +1313,21 @@ private fun TrackRow(
         },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (downloadProgress != null) {
+                    CircularProgressIndicator(
+                        progress = { downloadProgress.coerceIn(0f, 1f) },
+                        modifier = Modifier.size(24.dp),
+                        strokeWidth = 3.dp,
+                    )
+                } else {
+                    IconButton(onClick = onDownload, enabled = !downloaded) {
+                        Icon(
+                            Icons.Filled.Download,
+                            if (downloaded) "Sudah terunduh" else "Unduh lagu",
+                            tint = if (downloaded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 IconButton(onClick = onToggleFavorite) {
                     Icon(
                         if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
@@ -1144,6 +1351,14 @@ private fun TrackRow(
                                 onClick = {
                                     menuOpen = false
                                     onPlay()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (downloaded) "Sudah terunduh" else "Unduh lagu") },
+                                enabled = !downloaded && downloadProgress == null,
+                                onClick = {
+                                    menuOpen = false
+                                    onDownload()
                                 },
                             )
                             DropdownMenuItem(

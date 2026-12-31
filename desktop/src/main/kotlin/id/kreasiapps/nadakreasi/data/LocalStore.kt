@@ -18,6 +18,12 @@ object AppPaths {
     val dataDir: File get() = xdg("XDG_DATA_HOME", ".local/share")
     val configDir: File get() = xdg("XDG_CONFIG_HOME", ".config")
     val cacheDir: File get() = xdg("XDG_CACHE_HOME", ".cache")
+    val musicDir: File
+        get() {
+            val base = System.getenv("XDG_MUSIC_DIR")?.takeIf { it.isNotBlank() }
+                ?: File(System.getProperty("user.home"), "Music").absolutePath
+            return File(base, "NadaKreasi").apply { mkdirs() }
+        }
     val runtimeDir: File
         get() {
             val base = System.getenv("XDG_RUNTIME_DIR")?.takeIf { it.isNotBlank() }
@@ -31,6 +37,13 @@ data class LocalPlaylist(
     val id: Long,
     val name: String,
     val tracks: List<Track> = emptyList(),
+)
+
+data class DownloadedTrack(
+    val track: Track,
+    val path: String,
+    val sizeBytes: Long,
+    val downloadedAt: Long,
 )
 
 @Serializable
@@ -105,6 +118,16 @@ class LocalStore(
                     """.trimIndent()
                 )
                 st.execute("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+                st.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS downloads(
+                        video_id TEXT PRIMARY KEY REFERENCES tracks(video_id) ON DELETE CASCADE,
+                        path TEXT NOT NULL,
+                        size_bytes INTEGER NOT NULL,
+                        downloaded_at INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
                 st.execute(
                     """
                     CREATE TABLE IF NOT EXISTS lyrics(
@@ -288,6 +311,57 @@ class LocalStore(
         ).use { ps ->
             ps.setLong(1, playlistId)
             ps.setString(2, videoId)
+            ps.executeUpdate()
+        }
+    }
+
+    fun downloads(): List<DownloadedTrack> = synchronized(connection) {
+        val out = mutableListOf<DownloadedTrack>()
+        connection.createStatement().use { st ->
+            st.executeQuery(
+                """
+                SELECT t.track_json, d.path, d.size_bytes, d.downloaded_at
+                FROM downloads d JOIN tracks t ON t.video_id=d.video_id
+                ORDER BY d.downloaded_at DESC
+                """.trimIndent()
+            ).use { rs ->
+                while (rs.next()) {
+                    out += DownloadedTrack(
+                        track = json.decodeFromString<Track>(rs.getString(1)),
+                        path = rs.getString(2),
+                        sizeBytes = rs.getLong(3),
+                        downloadedAt = rs.getLong(4),
+                    )
+                }
+            }
+        }
+        out
+    }
+
+    fun download(videoId: String): DownloadedTrack? = downloads().firstOrNull { it.track.videoId == videoId }
+
+    fun saveDownload(track: Track, file: File) {
+        remember(track)
+        synchronized(connection) {
+            connection.prepareStatement(
+                """
+                INSERT INTO downloads(video_id, path, size_bytes, downloaded_at) VALUES(?, ?, ?, ?)
+                ON CONFLICT(video_id) DO UPDATE SET path=excluded.path, size_bytes=excluded.size_bytes,
+                    downloaded_at=excluded.downloaded_at
+                """.trimIndent()
+            ).use { ps ->
+                ps.setString(1, track.videoId)
+                ps.setString(2, file.absolutePath)
+                ps.setLong(3, file.length())
+                ps.setLong(4, System.currentTimeMillis())
+                ps.executeUpdate()
+            }
+        }
+    }
+
+    fun deleteDownload(videoId: String) = synchronized(connection) {
+        connection.prepareStatement("DELETE FROM downloads WHERE video_id=?").use { ps ->
+            ps.setString(1, videoId)
             ps.executeUpdate()
         }
     }
